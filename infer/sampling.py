@@ -10,9 +10,20 @@ def top_k_filter(logits, k):
     return np.where(logits < kth, -np.inf, logits)
 
 
-def sample_token(logits, rng, temperature=1.0, top_k=0):
-    logits = top_k_filter(logits, top_k)
+def top_p_filter(logits, p):
+    if p >= 1.0:
+        return logits
+    order = np.argsort(-logits, kind="stable")
+    cumulative = np.cumsum(softmax(logits.astype(np.float64))[order])
+    keep_count = int(np.searchsorted(cumulative, p)) + 1
+    filtered = np.full_like(logits, -np.inf)
+    filtered[order[:keep_count]] = logits[order[:keep_count]]
+    return filtered
+
+
+def sample_token(logits, rng, temperature=1.0, top_k=0, top_p=1.0):
     if temperature == 0:
         return int(np.argmax(logits))
-    probs = softmax(logits.astype(np.float64) / temperature)
+    scaled = logits.astype(np.float64) / temperature
+    probs = softmax(top_p_filter(top_k_filter(scaled, top_k), top_p))
     return int(rng.choice(len(probs), p=probs))

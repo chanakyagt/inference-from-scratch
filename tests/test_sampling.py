@@ -1,7 +1,7 @@
 import numpy as np
 
 from infer.ops import softmax
-from infer.sampling import sample_token, top_k_filter
+from infer.sampling import sample_token, top_k_filter, top_p_filter
 
 
 def draw(logits, n, seed=0, **kwargs):
@@ -24,3 +24,12 @@ def test_top_k_only_samples_the_k_best():
     assert set(draw(logits, 3000, top_k=2)) == {1, 3}
     assert set(draw(logits, 200, top_k=1)) == {1}
     np.testing.assert_array_equal(top_k_filter(logits, 0), logits)
+
+
+def test_top_p_keeps_smallest_nucleus():
+    logits = np.log(np.array([0.5, 0.05, 0.3, 0.15]))
+    assert set(np.flatnonzero(np.isfinite(top_p_filter(logits, 0.75)))) == {0, 2}
+    assert set(np.flatnonzero(np.isfinite(top_p_filter(logits, 0.79)))) == {0, 2}
+    assert set(draw(logits, 3000, top_p=0.85)) == {0, 2, 3}
+    assert set(draw(logits, 200, top_p=0.1)) == {0}
+    np.testing.assert_array_equal(top_p_filter(logits, 1.0), logits)
