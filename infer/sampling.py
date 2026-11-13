@@ -21,9 +21,16 @@ def top_p_filter(logits, p):
     return filtered
 
 
-def sample_token(logits, rng, temperature=1.0, top_k=0, top_p=1.0):
+def min_p_filter(logits, min_p):
+    if min_p <= 0.0:
+        return logits
+    probs = softmax(logits.astype(np.float64))
+    return np.where(probs < min_p * probs.max(), -np.inf, logits)
+
+
+def sample_token(logits, rng, temperature=1.0, top_k=0, top_p=1.0, min_p=0.0):
     if temperature == 0:
         return int(np.argmax(logits))
     scaled = logits.astype(np.float64) / temperature
-    probs = softmax(top_p_filter(top_k_filter(scaled, top_k), top_p))
+    probs = softmax(min_p_filter(top_p_filter(top_k_filter(scaled, top_k), top_p), min_p))
     return int(rng.choice(len(probs), p=probs))
