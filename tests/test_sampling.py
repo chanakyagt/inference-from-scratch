@@ -1,7 +1,7 @@
 import numpy as np
 
 from infer.ops import softmax
-from infer.sampling import min_p_filter, sample_token, top_k_filter, top_p_filter
+from infer.sampling import apply_penalties, min_p_filter, sample_token, top_k_filter, top_p_filter
 
 
 def draw(logits, n, seed=0, **kwargs):
@@ -40,3 +40,13 @@ def test_min_p_drops_tokens_below_scaled_max():
     assert set(np.flatnonzero(np.isfinite(min_p_filter(logits, 0.1)))) == {0, 2, 3}
     assert set(draw(logits, 3000, min_p=0.5)) == {0, 2}
     np.testing.assert_array_equal(min_p_filter(logits, 0.0), logits)
+
+
+def test_penalties_push_down_seen_tokens():
+    logits = np.array([2.0, -1.0, 0.5, 1.0])
+    history = [0, 1, 0]
+    np.testing.assert_allclose(apply_penalties(logits, history, repetition_penalty=2.0), [1.0, -2.0, 0.5, 1.0])
+    np.testing.assert_allclose(apply_penalties(logits, history, frequency_penalty=0.5), [1.0, -1.5, 0.5, 1.0])
+    np.testing.assert_allclose(apply_penalties(logits, history, presence_penalty=0.5), [1.5, -1.5, 0.5, 1.0])
+    np.testing.assert_allclose(apply_penalties(logits, []), logits)
+    assert int(np.argmax(apply_penalties(logits, history, repetition_penalty=3.0))) == 3

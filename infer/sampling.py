@@ -34,3 +34,12 @@ def sample_token(logits, rng, temperature=1.0, top_k=0, top_p=1.0, min_p=0.0):
     scaled = logits.astype(np.float64) / temperature
     probs = softmax(min_p_filter(top_p_filter(top_k_filter(scaled, top_k), top_p), min_p))
     return int(rng.choice(len(probs), p=probs))
+
+
+def apply_penalties(logits, previous_tokens, repetition_penalty=1.0, frequency_penalty=0.0, presence_penalty=0.0):
+    counts = np.bincount(np.asarray(previous_tokens, dtype=np.int64), minlength=logits.shape[-1])
+    seen = counts > 0
+    penalized = logits.astype(np.float64)
+    penalized = np.where(seen & (penalized > 0), penalized / repetition_penalty, penalized)
+    penalized = np.where(seen & (penalized <= 0), penalized * repetition_penalty, penalized)
+    return penalized - frequency_penalty * counts - presence_penalty * seen
