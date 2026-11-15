@@ -16,3 +16,11 @@ def test_greedy_decode_picks_argmax_each_step():
         assert token == int(np.argmax(forward(np.array(prompt + out[:i]), weights, config)[-1]))
     with pytest.raises(ValueError):
         greedy_decode(prompt, weights, config, config.max_positions)
+
+
+def test_greedy_decode_stops_at_stop_token():
+    config = ModelConfig()
+    weights = init_weights(config, seed=5, std=0.2)
+    full = greedy_decode([1, 2, 3], weights, config, 6)
+    out = greedy_decode([1, 2, 3], weights, config, 6, stop_tokens={full[2]})
+    assert out == full[: full.index(full[2]) + 1]
