@@ -1,7 +1,7 @@
 import numpy as np
 
 from infer.config import ModelConfig
-from infer.model import forward, init_weights, transformer_block
+from infer.model import forward, init_kv_cache, init_weights, transformer_block
 from infer.ops import rope_frequencies
 
 
@@ -36,3 +36,15 @@ def test_forward_logits_shape_and_causality():
     logits = forward(tokens, weights, config)
     assert logits.shape == (5, config.vocab_size)
     np.testing.assert_allclose(forward(tokens[:3], weights, config), logits[:3], rtol=1e-5, atol=1e-6)
+
+
+def test_kv_cache_prefill_then_decode_matches_full_forward():
+    config = ModelConfig()
+    weights = init_weights(config, seed=6, std=0.2)
+    tokens = np.array([9, 4, 77, 120, 3, 61])
+    full = forward(tokens, weights, config)
+    cache = init_kv_cache(config)
+    np.testing.assert_allclose(forward(tokens[:4], weights, config, cache), full[:4], rtol=1e-4, atol=1e-5)
+    for pos in range(4, 6):
+        step = forward(tokens[pos : pos + 1], weights, config, cache, start_pos=pos)
+        np.testing.assert_allclose(step[0], full[pos], rtol=1e-4, atol=1e-5)

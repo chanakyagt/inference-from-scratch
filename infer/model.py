@@ -32,26 +32,35 @@ def init_weights(config, seed=0, std=0.02):
     }
 
 
-def rope_attention(x, layer, config, cos, sin, positions):
+def init_kv_cache(config):
+    shape = (config.n_kv_heads, config.max_positions, config.head_dim)
+    return [{"k": np.zeros(shape, dtype=np.float32), "v": np.zeros(shape, dtype=np.float32)} for _ in range(config.n_layers)]
+
+
+def rope_attention(x, layer, config, cos, sin, positions, layer_cache=None):
     q = apply_rope(split_heads(x @ layer["wq"], config.n_heads), cos, sin, positions)
     k = apply_rope(split_heads(x @ layer["wk"], config.n_kv_heads), cos, sin, positions)
     v = split_heads(x @ layer["wv"], config.n_kv_heads)
+    if layer_cache is not None:
+        layer_cache["k"][:, positions] = k
+        layer_cache["v"][:, positions] = v
+        k, v = layer_cache["k"][:, : positions[-1] + 1], layer_cache["v"][:, : positions[-1] + 1]
     n_rep = config.n_heads // config.n_kv_heads
-    mask = causal_mask(x.shape[-2], x.shape[-2])
+    mask = causal_mask(x.shape[-2], k.shape[-2])
     out = scaled_dot_product_attention(q, repeat_kv(k, n_rep), repeat_kv(v, n_rep), mask)
     return merge_heads(out) @ layer["wo"]
 
 
-def transformer_block(x, layer, config, cos, sin, positions):
-    h = x + rope_attention(rms_norm(x, layer["attn_norm"], config.norm_eps), layer, config, cos, sin, positions)
+def transformer_block(x, layer, config, cos, sin, positions, layer_cache=None):
+    h = x + rope_attention(rms_norm(x, layer["attn_norm"], config.norm_eps), layer, config, cos, sin, positions, layer_cache)
     mlp_in = rms_norm(h, layer["mlp_norm"], config.norm_eps)
     return h + swiglu_mlp(mlp_in, layer["w_gate"], layer["w_up"], layer["w_down"])
 
 
-def forward(tokens, weights, config):
+def forward(tokens, weights, config, cache=None, start_pos=0):
     cos, sin = rope_frequencies(config.head_dim, config.max_positions, config.rope_base)
-    positions = np.arange(len(tokens))
+    positions = np.arange(start_pos, start_pos + len(tokens))
     x = weights["embed"][tokens]
-    for layer in weights["layers"]:
-        x = transformer_block(x, layer, config, cos, sin, positions)
+    for layer, layer_cache in zip(weights["layers"], cache or [None] * config.n_layers):
+        x = transformer_block(x, layer, config, cos, sin, positions, layer_cache)
     return rms_norm(x, weights["final_norm"], config.norm_eps) @ weights["lm_head"]
