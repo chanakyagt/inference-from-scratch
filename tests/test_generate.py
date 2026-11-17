@@ -24,3 +24,12 @@ def test_greedy_decode_stops_at_stop_token():
     full = greedy_decode([1, 2, 3], weights, config, 6)
     out = greedy_decode([1, 2, 3], weights, config, 6, stop_tokens={full[2]})
     assert out == full[: full.index(full[2]) + 1]
+
+
+def test_cached_decode_matches_uncached_decode():
+    config = ModelConfig()
+    weights = init_weights(config, seed=7, std=0.2)
+    for prompt in ([4], [1, 2, 3, 9, 5]):
+        uncached = greedy_decode(prompt, weights, config, 10)
+        cached = greedy_decode(prompt, weights, config, 10, use_cache=True)
+        assert cached == uncached
