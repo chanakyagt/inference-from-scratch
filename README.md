@@ -14,3 +14,4 @@ python -m pytest -q
 - `infer/ops.py` — numerically stable softmax, RMSNorm
 - `infer/config.py` — frozen `ModelConfig` with head-count validation
 - `infer/model.py` — Llama-style decoder: RoPE, grouped-query attention, SwiGLU MLP, pre-norm residual blocks, logits; matches an independent float64 PyTorch implementation
+- `infer/sampling.py`, `infer/generate.py`, `infer/tokenizer.py` — temperature, top-k/top-p/min-p, penalties, greedy decode with stop tokens and a KV cache, byte-level tokenizer
