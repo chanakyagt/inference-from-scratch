@@ -1,0 +1,19 @@
+class BlockAllocator:
+    def __init__(self, n_blocks, block_size):
+        self.n_blocks = n_blocks
+        self.block_size = block_size
+        self.free_blocks = list(range(n_blocks - 1, -1, -1))
+
+    @property
+    def n_free(self):
+        return len(self.free_blocks)
+
+    def alloc(self):
+        if not self.free_blocks:
+            raise MemoryError("no free kv blocks")
+        return self.free_blocks.pop()
+
+    def free(self, block_id):
+        if not 0 <= block_id < self.n_blocks or block_id in self.free_blocks:
+            raise ValueError(f"block {block_id} is not allocated")
+        self.free_blocks.append(block_id)
