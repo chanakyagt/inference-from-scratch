@@ -17,3 +17,21 @@ class BlockAllocator:
         if not 0 <= block_id < self.n_blocks or block_id in self.free_blocks:
             raise ValueError(f"block {block_id} is not allocated")
         self.free_blocks.append(block_id)
+
+
+class BlockTable:
+    def __init__(self, allocator):
+        self.allocator = allocator
+        self.blocks = []
+        self.n_tokens = 0
+
+    def append_tokens(self, n):
+        self.n_tokens += n
+        while len(self.blocks) * self.allocator.block_size < self.n_tokens:
+            self.blocks.append(self.allocator.alloc())
+
+    def release(self):
+        for block_id in self.blocks:
+            self.allocator.free(block_id)
+        self.blocks = []
+        self.n_tokens = 0
