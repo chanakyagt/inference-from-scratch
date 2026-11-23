@@ -1,3 +1,6 @@
+import numpy as np
+
+
 class BlockAllocator:
     def __init__(self, n_blocks, block_size):
         self.n_blocks = n_blocks
@@ -30,8 +33,24 @@ class BlockTable:
         while len(self.blocks) * self.allocator.block_size < self.n_tokens:
             self.blocks.append(self.allocator.alloc())
 
+    def slot_mapping(self, positions):
+        positions = np.asarray(positions)
+        block_size = self.allocator.block_size
+        return np.asarray(self.blocks)[positions // block_size] * block_size + positions % block_size
+
     def release(self):
         for block_id in self.blocks:
             self.allocator.free(block_id)
         self.blocks = []
         self.n_tokens = 0
+
+
+def init_paged_kv_cache(n_blocks, block_size, n_kv_heads, head_dim):
+    shape = (n_blocks, block_size, n_kv_heads, head_dim)
+    return {"k": np.zeros(shape, dtype=np.float32), "v": np.zeros(shape, dtype=np.float32)}
+
+
+def write_paged_kv(paged_cache, slots, k, v):
+    n_kv_heads, head_dim = k.shape[0], k.shape[2]
+    paged_cache["k"].reshape(-1, n_kv_heads, head_dim)[slots] = k.transpose(1, 0, 2)
+    paged_cache["v"].reshape(-1, n_kv_heads, head_dim)[slots] = v.transpose(1, 0, 2)
