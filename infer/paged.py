@@ -54,3 +54,11 @@ def write_paged_kv(paged_cache, slots, k, v):
     n_kv_heads, head_dim = k.shape[0], k.shape[2]
     paged_cache["k"].reshape(-1, n_kv_heads, head_dim)[slots] = k.transpose(1, 0, 2)
     paged_cache["v"].reshape(-1, n_kv_heads, head_dim)[slots] = v.transpose(1, 0, 2)
+
+
+def gather_paged_kv(paged_cache, table):
+    slots = table.slot_mapping(np.arange(table.n_tokens))
+    n_kv_heads, head_dim = paged_cache["k"].shape[2:]
+    k = paged_cache["k"].reshape(-1, n_kv_heads, head_dim)[slots]
+    v = paged_cache["v"].reshape(-1, n_kv_heads, head_dim)[slots]
+    return k.transpose(1, 0, 2), v.transpose(1, 0, 2)
