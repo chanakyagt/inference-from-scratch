@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from infer.ops import causal_mask, repeat_kv, scaled_dot_product_attention
 from infer.paged import BlockAllocator, BlockTable, gather_paged_kv, init_paged_kv_cache, write_paged_kv
 
 
@@ -57,3 +58,28 @@ def test_gather_paged_kv_round_trips_scattered_blocks():
     gathered_k, gathered_v = gather_paged_kv(cache, table)
     assert table.blocks == [1, 3, 5]
     assert np.array_equal(gathered_k, k) and np.array_equal(gathered_v, 2 * k)
+
+
+def test_paged_attention_matches_contiguous_attention():
+    n_heads, n_kv_heads, head_dim, n_tokens, prefill_len = 4, 2, 8, 7, 5
+    rng = np.random.default_rng(2)
+    q = rng.standard_normal((n_heads, n_tokens, head_dim)).astype(np.float32)
+    k = rng.standard_normal((n_kv_heads, n_tokens, head_dim)).astype(np.float32)
+    v = rng.standard_normal((n_kv_heads, n_tokens, head_dim)).astype(np.float32)
+    allocator = BlockAllocator(n_blocks=8, block_size=2)
+    other, table = BlockTable(allocator), BlockTable(allocator)
+    cache = init_paged_kv_cache(8, 2, n_kv_heads, head_dim)
+    other.append_tokens(3)
+    table.append_tokens(prefill_len)
+    write_paged_kv(cache, table.slot_mapping(np.arange(prefill_len)), k[:, :prefill_len], v[:, :prefill_len])
+    for position in range(prefill_len, n_tokens):
+        other.append_tokens(2)
+        table.append_tokens(1)
+        step = slice(position, position + 1)
+        write_paged_kv(cache, table.slot_mapping([position]), k[:, step], v[:, step])
+    paged_k, paged_v = (repeat_kv(x, n_heads // n_kv_heads) for x in gather_paged_kv(cache, table))
+    paged = scaled_dot_product_attention(q, paged_k, paged_v, causal_mask(n_tokens, n_tokens))
+    contiguous_k, contiguous_v = (repeat_kv(x, n_heads // n_kv_heads) for x in (k, v))
+    contiguous = scaled_dot_product_attention(q, contiguous_k, contiguous_v, causal_mask(n_tokens, n_tokens))
+    assert table.blocks == [2, 3, 4, 7]
+    np.testing.assert_allclose(paged, contiguous, atol=1e-6)
