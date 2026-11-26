@@ -83,3 +83,24 @@ def test_paged_attention_matches_contiguous_attention():
     contiguous = scaled_dot_product_attention(q, contiguous_k, contiguous_v, causal_mask(n_tokens, n_tokens))
     assert table.blocks == [2, 3, 4, 7]
     np.testing.assert_allclose(paged, contiguous, atol=1e-6)
+
+
+def test_fork_shares_blocks_and_copies_on_write():
+    allocator = BlockAllocator(n_blocks=4, block_size=2)
+    cache = init_paged_kv_cache(4, 2, n_kv_heads=1, head_dim=2)
+    k = np.arange(10, dtype=np.float32).reshape(1, 5, 2)
+    parent = BlockTable(allocator)
+    parent.append_tokens(3)
+    write_paged_kv(cache, parent.slot_mapping(np.arange(3)), k[:, :3], k[:, :3])
+    child = parent.fork()
+    assert child.blocks == [0, 1] and allocator.ref_counts[:2] == [2, 2]
+    for table, value in ((parent, k[:, 3:4]), (child, k[:, 4:5])):
+        table.append_tokens(1)
+        table.copy_on_write(cache, 3)
+        write_paged_kv(cache, table.slot_mapping([3]), value, value)
+    assert parent.blocks == [0, 2] and child.blocks == [0, 1] and allocator.ref_counts == [2, 1, 1, 0]
+    assert np.array_equal(gather_paged_kv(cache, parent)[0], k[:, :4])
+    assert np.array_equal(gather_paged_kv(cache, child)[0], np.concatenate([k[:, :3], k[:, 4:5]], axis=1))
+    parent.release()
+    child.release()
+    assert allocator.n_free == 4
