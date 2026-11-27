@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from infer.ops import causal_mask, repeat_kv, scaled_dot_product_attention
-from infer.paged import BlockAllocator, BlockTable, gather_paged_kv, init_paged_kv_cache, write_paged_kv
+from infer.paged import BlockAllocator, BlockTable, PrefixCache, gather_paged_kv, init_paged_kv_cache, write_paged_kv
 
 
 def test_block_allocator_alloc_free_reuse():
@@ -104,3 +104,19 @@ def test_fork_shares_blocks_and_copies_on_write():
     parent.release()
     child.release()
     assert allocator.n_free == 4
+
+
+def test_prefix_cache_reuses_full_matching_blocks():
+    allocator = BlockAllocator(n_blocks=6, block_size=2)
+    prefix_cache = PrefixCache(allocator)
+    first = BlockTable(allocator)
+    first.append_tokens(5)
+    prefix_cache.register(first, [1, 2, 3, 4, 5])
+    assert len(prefix_cache.cached_blocks) == 2 and allocator.ref_counts[:3] == [2, 2, 1]
+    second = BlockTable(allocator)
+    assert prefix_cache.match(second, [1, 2, 3, 4, 9, 9]) == 4 and second.blocks == [0, 1]
+    third = BlockTable(allocator)
+    assert prefix_cache.match(third, [1, 2, 7, 4]) == 2 and third.blocks == [0]
+    assert prefix_cache.match(BlockTable(allocator), [3, 4, 1, 2]) == 0
+    first.release()
+    assert allocator.ref_counts[:3] == [3, 2, 0]

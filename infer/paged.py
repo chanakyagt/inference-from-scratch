@@ -91,3 +91,33 @@ def gather_paged_kv(paged_cache, table):
     k = paged_cache["k"].reshape(-1, n_kv_heads, head_dim)[slots]
     v = paged_cache["v"].reshape(-1, n_kv_heads, head_dim)[slots]
     return k.transpose(1, 0, 2), v.transpose(1, 0, 2)
+
+
+def block_hashes(token_ids, block_size):
+    hashes, parent_hash = [], None
+    for start in range(0, len(token_ids) - block_size + 1, block_size):
+        parent_hash = hash((parent_hash, tuple(int(t) for t in token_ids[start:start + block_size])))
+        hashes.append(parent_hash)
+    return hashes
+
+
+class PrefixCache:
+    def __init__(self, allocator):
+        self.allocator = allocator
+        self.cached_blocks = {}
+
+    def register(self, table, token_ids):
+        for block_hash, block_id in zip(block_hashes(token_ids, self.allocator.block_size), table.blocks):
+            if block_hash not in self.cached_blocks:
+                self.allocator.share(block_id)
+                self.cached_blocks[block_hash] = block_id
+
+    def match(self, table, token_ids):
+        for block_hash in block_hashes(token_ids, self.allocator.block_size):
+            if block_hash not in self.cached_blocks:
+                break
+            block_id = self.cached_blocks[block_hash]
+            self.allocator.share(block_id)
+            table.blocks.append(block_id)
+            table.n_tokens += self.allocator.block_size
+        return table.n_tokens
