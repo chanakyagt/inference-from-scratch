@@ -1,3 +1,5 @@
+from collections import OrderedDict
+
 import numpy as np
 
 
@@ -104,11 +106,13 @@ def block_hashes(token_ids, block_size):
 class PrefixCache:
     def __init__(self, allocator):
         self.allocator = allocator
-        self.cached_blocks = {}
+        self.cached_blocks = OrderedDict()
 
     def register(self, table, token_ids):
         for block_hash, block_id in zip(block_hashes(token_ids, self.allocator.block_size), table.blocks):
-            if block_hash not in self.cached_blocks:
+            if block_hash in self.cached_blocks:
+                self.cached_blocks.move_to_end(block_hash)
+            else:
                 self.allocator.share(block_id)
                 self.cached_blocks[block_hash] = block_id
 
@@ -116,8 +120,19 @@ class PrefixCache:
         for block_hash in block_hashes(token_ids, self.allocator.block_size):
             if block_hash not in self.cached_blocks:
                 break
+            self.cached_blocks.move_to_end(block_hash)
             block_id = self.cached_blocks[block_hash]
             self.allocator.share(block_id)
             table.blocks.append(block_id)
             table.n_tokens += self.allocator.block_size
         return table.n_tokens
+
+    def evict(self, n_needed):
+        for block_hash in list(self.cached_blocks):
+            if self.allocator.n_free >= n_needed:
+                break
+            block_id = self.cached_blocks[block_hash]
+            if self.allocator.ref_counts[block_id] == 1:
+                del self.cached_blocks[block_hash]
+                self.allocator.free(block_id)
+        return self.allocator.n_free >= n_needed

@@ -120,3 +120,18 @@ def test_prefix_cache_reuses_full_matching_blocks():
     assert prefix_cache.match(BlockTable(allocator), [3, 4, 1, 2]) == 0
     first.release()
     assert allocator.ref_counts[:3] == [3, 2, 0]
+
+
+def test_prefix_cache_evicts_least_recently_used_unshared_blocks():
+    allocator = BlockAllocator(n_blocks=4, block_size=2)
+    prefix_cache = PrefixCache(allocator)
+    for token_ids in ([1, 2, 3, 4], [5, 6, 7, 8]):
+        table = BlockTable(allocator)
+        table.append_tokens(4)
+        prefix_cache.register(table, token_ids)
+        table.release()
+    live = BlockTable(allocator)
+    assert prefix_cache.match(live, [1, 2]) == 2 and allocator.n_free == 0
+    assert prefix_cache.evict(2) and sorted(allocator.free_blocks) == [1, 2]
+    assert not prefix_cache.evict(4) and allocator.n_free == 3
+    assert list(prefix_cache.cached_blocks.values()) == [0]
