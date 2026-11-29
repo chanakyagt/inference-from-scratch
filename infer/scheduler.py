@@ -1,4 +1,7 @@
+from collections import deque
 from enum import Enum
+
+from infer.paged import BlockTable
 
 
 class Status(Enum):
@@ -38,3 +41,34 @@ class Sequence:
         self.output.append(token)
         if token in self.stop_tokens or len(self.output) >= self.max_new_tokens:
             self.transition(Status.FINISHED)
+
+
+class Scheduler:
+    def __init__(self, allocator, max_batch_tokens):
+        self.allocator = allocator
+        self.max_batch_tokens = max_batch_tokens
+        self.waiting = deque()
+        self.running = []
+
+    def add(self, seq):
+        self.waiting.append(seq)
+
+    def schedule(self):
+        batch = [(seq, 1) for seq in self.running]
+        for seq, _ in batch:
+            seq.table.append_tokens(1)
+        budget = self.max_batch_tokens - len(batch)
+        while self.waiting:
+            seq = self.waiting[0]
+            n_tokens = len(seq.tokens)
+            n_blocks = -(-n_tokens // self.allocator.block_size)
+            if n_tokens > budget or n_blocks > self.allocator.n_free:
+                break
+            self.waiting.popleft()
+            seq.table = BlockTable(self.allocator)
+            seq.table.append_tokens(n_tokens)
+            seq.transition(Status.RUNNING)
+            self.running.append(seq)
+            batch.append((seq, n_tokens))
+            budget -= n_tokens
+        return batch
