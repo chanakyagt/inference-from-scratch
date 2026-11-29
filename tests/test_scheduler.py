@@ -28,3 +28,14 @@ def test_fcfs_scheduler_respects_token_budget_and_order():
     assert [(seq.seq_id, n) for seq, n in scheduler.schedule()] == [(0, 6)]
     assert [(seq.seq_id, n) for seq, n in scheduler.schedule()] == [(0, 1), (1, 5), (2, 2)]
     assert scheduler.allocator.n_free == 8 - 2 - 2 - 1
+
+
+def test_finished_sequence_frees_blocks_for_waiting_one():
+    scheduler = Scheduler(BlockAllocator(n_blocks=2, block_size=4), max_batch_tokens=16)
+    first, second = Sequence(0, range(8), max_new_tokens=1), Sequence(1, range(4), max_new_tokens=2)
+    scheduler.add(first)
+    scheduler.add(second)
+    assert [seq.seq_id for seq, _ in scheduler.schedule()] == [0]
+    first.append_token(7)
+    assert [(seq.seq_id, n) for seq, n in scheduler.schedule()] == [(1, 4)]
+    assert first.table.blocks == [] and scheduler.allocator.n_free == 1

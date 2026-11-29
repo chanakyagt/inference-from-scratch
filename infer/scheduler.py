@@ -53,7 +53,15 @@ class Scheduler:
     def add(self, seq):
         self.waiting.append(seq)
 
+    def retire_finished(self):
+        finished = [seq for seq in self.running if seq.status is Status.FINISHED]
+        for seq in finished:
+            seq.table.release()
+        self.running = [seq for seq in self.running if seq.status is not Status.FINISHED]
+        return finished
+
     def schedule(self):
+        self.retire_finished()
         batch = [(seq, 1) for seq in self.running]
         for seq, _ in batch:
             seq.table.append_tokens(1)
