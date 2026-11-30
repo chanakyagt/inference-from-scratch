@@ -1,6 +1,9 @@
 from collections import deque
 from enum import Enum
 
+import numpy as np
+
+from infer.model import forward
 from infer.paged import BlockTable
 
 
@@ -80,3 +83,10 @@ class Scheduler:
             batch.append((seq, n_tokens))
             budget -= n_tokens
         return batch
+
+
+def run_batch(batch, weights, config, paged_caches):
+    for seq, n_tokens in batch:
+        start_pos = len(seq.tokens) - n_tokens
+        logits = forward(np.array(seq.tokens[start_pos:]), weights, config, paged_caches, start_pos, seq.table)
+        seq.append_token(int(np.argmax(logits[-1])))

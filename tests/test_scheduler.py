@@ -1,7 +1,11 @@
 import pytest
 
+from infer.config import ModelConfig
+from infer.generate import greedy_decode
+from infer.model import init_paged_caches, init_weights
+
 from infer.paged import BlockAllocator
-from infer.scheduler import Scheduler, Sequence, Status
+from infer.scheduler import Scheduler, Sequence, Status, run_batch
 
 
 def test_sequence_lifecycle_and_finish_rules():
@@ -39,3 +43,18 @@ def test_finished_sequence_frees_blocks_for_waiting_one():
     first.append_token(7)
     assert [(seq.seq_id, n) for seq, n in scheduler.schedule()] == [(1, 4)]
     assert first.table.blocks == [] and scheduler.allocator.n_free == 1
+
+
+def test_continuous_batching_matches_greedy_decode():
+    config = ModelConfig()
+    weights = init_weights(config, seed=5, std=0.2)
+    scheduler = Scheduler(BlockAllocator(n_blocks=6, block_size=4), max_batch_tokens=12)
+    seqs = [Sequence(0, [1, 2, 3, 4, 5], 6), Sequence(1, [7, 8, 9], 3), Sequence(2, [4, 2, 6, 1, 3, 5, 7], 4)]
+    for seq in seqs:
+        scheduler.add(seq)
+    caches = init_paged_caches(config, n_blocks=6, block_size=4)
+    while scheduler.waiting or scheduler.running:
+        run_batch(scheduler.schedule(), weights, config, caches)
+        scheduler.retire_finished()
+    for seq in seqs:
+        assert seq.output == greedy_decode(seq.prompt, weights, config, seq.max_new_tokens)
