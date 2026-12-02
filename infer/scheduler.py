@@ -47,9 +47,10 @@ class Sequence:
 
 
 class Scheduler:
-    def __init__(self, allocator, max_batch_tokens):
+    def __init__(self, allocator, max_batch_tokens, chunk_prefill=False):
         self.allocator = allocator
         self.max_batch_tokens = max_batch_tokens
+        self.chunk_prefill = chunk_prefill
         self.waiting = deque()
         self.running = []
 
@@ -65,16 +66,21 @@ class Scheduler:
 
     def schedule(self):
         self.retire_finished()
-        batch = [(seq, 1) for seq in self.running]
-        for seq, _ in batch:
-            seq.table.append_tokens(1)
-        budget = self.max_batch_tokens - len(batch)
-        while self.waiting:
+        batch = []
+        budget = self.max_batch_tokens
+        for seq in self.running:
+            n_tokens = min(len(seq.tokens) - seq.table.n_tokens, budget)
+            if n_tokens > 0:
+                seq.table.append_tokens(n_tokens)
+                batch.append((seq, n_tokens))
+                budget -= n_tokens
+        while self.waiting and budget > 0:
             seq = self.waiting[0]
             n_tokens = len(seq.tokens)
             n_blocks = -(-n_tokens // self.allocator.block_size)
-            if n_tokens > budget or n_blocks > self.allocator.n_free:
+            if n_blocks > self.allocator.n_free or (n_tokens > budget and not self.chunk_prefill):
                 break
+            n_tokens = min(n_tokens, budget)
             self.waiting.popleft()
             seq.table = BlockTable(self.allocator)
             seq.table.append_tokens(n_tokens)
@@ -87,6 +93,7 @@ class Scheduler:
 
 def run_batch(batch, weights, config, paged_caches):
     for seq, n_tokens in batch:
-        start_pos = len(seq.tokens) - n_tokens
-        logits = forward(np.array(seq.tokens[start_pos:]), weights, config, paged_caches, start_pos, seq.table)
-        seq.append_token(int(np.argmax(logits[-1])))
+        start_pos = seq.table.n_tokens - n_tokens
+        logits = forward(np.array(seq.tokens[start_pos : seq.table.n_tokens]), weights, config, paged_caches, start_pos, seq.table)
+        if seq.table.n_tokens == len(seq.tokens):
+            seq.append_token(int(np.argmax(logits[-1])))

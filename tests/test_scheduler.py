@@ -30,6 +30,7 @@ def test_fcfs_scheduler_respects_token_budget_and_order():
     for seq_id, prompt_len in enumerate([6, 5, 2]):
         scheduler.add(Sequence(seq_id, range(prompt_len), max_new_tokens=4))
     assert [(seq.seq_id, n) for seq, n in scheduler.schedule()] == [(0, 6)]
+    scheduler.running[0].append_token(0)
     assert [(seq.seq_id, n) for seq, n in scheduler.schedule()] == [(0, 1), (1, 5), (2, 2)]
     assert scheduler.allocator.n_free == 8 - 2 - 2 - 1
 
@@ -56,5 +57,23 @@ def test_continuous_batching_matches_greedy_decode():
     while scheduler.waiting or scheduler.running:
         run_batch(scheduler.schedule(), weights, config, caches)
         scheduler.retire_finished()
+    for seq in seqs:
+        assert seq.output == greedy_decode(seq.prompt, weights, config, seq.max_new_tokens)
+
+
+def test_chunked_prefill_splits_long_prompt_and_matches_greedy_decode():
+    config = ModelConfig()
+    weights = init_weights(config, seed=6, std=0.2)
+    scheduler = Scheduler(BlockAllocator(n_blocks=8, block_size=4), max_batch_tokens=4, chunk_prefill=True)
+    seqs = [Sequence(0, [3, 1, 4, 1, 5, 9, 2, 6, 5, 3], 3), Sequence(1, [2, 7, 1], 2)]
+    for seq in seqs:
+        scheduler.add(seq)
+    caches = init_paged_caches(config, n_blocks=8, block_size=4)
+    chunks = []
+    while scheduler.waiting or scheduler.running:
+        batch = scheduler.schedule()
+        chunks.append([(seq.seq_id, n) for seq, n in batch])
+        run_batch(batch, weights, config, caches)
+    assert chunks[:3] == [[(0, 4)], [(0, 4)], [(0, 2), (1, 2)]]
     for seq in seqs:
         assert seq.output == greedy_decode(seq.prompt, weights, config, seq.max_new_tokens)
