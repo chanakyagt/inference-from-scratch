@@ -64,12 +64,27 @@ class Scheduler:
         self.running = [seq for seq in self.running if seq.status is not Status.FINISHED]
         return finished
 
+    def blocks_needed(self, seq, n_tokens):
+        return -(-(seq.table.n_tokens + n_tokens) // self.allocator.block_size) - len(seq.table.blocks)
+
+    def preempt(self, seq):
+        self.running.remove(seq)
+        seq.table.release()
+        seq.transition(Status.PREEMPTED)
+        self.waiting.appendleft(seq)
+
     def schedule(self):
         self.retire_finished()
         batch = []
         budget = self.max_batch_tokens
-        for seq in self.running:
+        scheduled = 0
+        while scheduled < len(self.running):
+            seq = self.running[scheduled]
             n_tokens = min(len(seq.tokens) - seq.table.n_tokens, budget)
+            if self.blocks_needed(seq, n_tokens) > self.allocator.n_free:
+                self.preempt(self.running[-1])
+                continue
+            scheduled += 1
             if n_tokens > 0:
                 seq.table.append_tokens(n_tokens)
                 batch.append((seq, n_tokens))

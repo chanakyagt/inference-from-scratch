@@ -77,3 +77,20 @@ def test_chunked_prefill_splits_long_prompt_and_matches_greedy_decode():
     assert chunks[:3] == [[(0, 4)], [(0, 4)], [(0, 2), (1, 2)]]
     for seq in seqs:
         assert seq.output == greedy_decode(seq.prompt, weights, config, seq.max_new_tokens)
+
+
+def test_preemption_by_recompute_frees_blocks_and_matches_greedy_decode():
+    config = ModelConfig()
+    weights = init_weights(config, seed=7, std=0.2)
+    scheduler = Scheduler(BlockAllocator(n_blocks=4, block_size=2), max_batch_tokens=16)
+    seqs = [Sequence(0, [5, 3, 8], 4), Sequence(1, [2, 9, 4], 4)]
+    for seq in seqs:
+        scheduler.add(seq)
+    caches = init_paged_caches(config, n_blocks=4, block_size=2)
+    preempted = []
+    while scheduler.waiting or scheduler.running:
+        run_batch(scheduler.schedule(), weights, config, caches)
+        preempted += [seq.seq_id for seq in scheduler.waiting if seq.status is Status.PREEMPTED]
+    assert 1 in preempted and 0 not in preempted
+    for seq in seqs:
+        assert seq.output == greedy_decode(seq.prompt, weights, config, seq.max_new_tokens)
