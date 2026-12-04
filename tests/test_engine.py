@@ -1,0 +1,14 @@
+from infer.config import ModelConfig
+from infer.engine import Engine
+from infer.generate import greedy_decode
+from infer.model import init_weights
+
+
+def test_engine_generate_matches_greedy_decode_per_prompt():
+    config = ModelConfig()
+    weights = init_weights(config, seed=8, std=0.2)
+    engine = Engine(weights, config, n_blocks=6, block_size=4, max_batch_tokens=8, chunk_prefill=True)
+    prompts = [[1, 2, 3, 4, 5, 6, 7, 8, 9], [4, 4], [9, 1, 6]]
+    outputs = engine.generate(prompts, max_new_tokens=4)
+    assert outputs == [greedy_decode(prompt, weights, config, 4) for prompt in prompts]
+    assert engine.scheduler.allocator.n_free == 6
