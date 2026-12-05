@@ -12,3 +12,14 @@ def test_engine_generate_matches_greedy_decode_per_prompt():
     outputs = engine.generate(prompts, max_new_tokens=4)
     assert outputs == [greedy_decode(prompt, weights, config, 4) for prompt in prompts]
     assert engine.scheduler.allocator.n_free == 6
+
+
+def test_engine_records_ttft_tpot_and_throughput():
+    config = ModelConfig()
+    weights = init_weights(config, seed=8, std=0.2)
+    ticks = iter(range(100))
+    engine = Engine(weights, config, n_blocks=6, block_size=4, max_batch_tokens=4, chunk_prefill=True, clock=lambda: next(ticks))
+    engine.generate([[1, 2, 3, 4, 5, 6], [7]], max_new_tokens=3)
+    assert engine.metrics["ttft"] == [2, 2]
+    assert engine.metrics["tpot"] == [1.0, 1.0]
+    assert engine.metrics["throughput"] == 6 / 6

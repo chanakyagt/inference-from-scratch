@@ -16,3 +16,4 @@ python -m pytest -q
 - `infer/model.py` — Llama-style decoder: RoPE, grouped-query attention, SwiGLU MLP, pre-norm residual blocks, logits; matches an independent float64 PyTorch implementation
 - `infer/sampling.py`, `infer/generate.py`, `infer/tokenizer.py` — temperature, top-k/top-p/min-p, penalties, greedy decode with stop tokens and a KV cache, byte-level tokenizer
 - `infer/paged.py` — paged KV cache: block allocator with ref counts, per-sequence block tables and slot mapping, copy-on-write fork, prefix cache over chained block hashes with LRU eviction
+- `infer/scheduler.py`, `infer/engine.py`, `infer/metrics.py` — request state machine, FCFS continuous batching with chunked prefill and preemption by recompute, end-to-end `Engine.generate` with TTFT/TPOT/throughput
