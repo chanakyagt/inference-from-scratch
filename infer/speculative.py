@@ -27,3 +27,20 @@ def speculative_greedy_decode(prompt, target_weights, target_config, draft_weigh
         proposal = propose_draft(tokens, draft_weights, draft_config, k)
         tokens.extend(verify_greedy(tokens, proposal, target_weights, target_config))
     return tokens[len(prompt) : len(prompt) + max_new_tokens]
+
+
+def residual_distribution(target_probs, draft_probs):
+    residual = np.maximum(target_probs - draft_probs, 0.0)
+    total = residual.sum()
+    return residual / total if total > 0 else target_probs
+
+
+def verify_rejection(proposal, draft_probs, target_probs, rng):
+    accepted = []
+    for position, drafted in enumerate(proposal):
+        if rng.random() * draft_probs[position, drafted] < target_probs[position, drafted]:
+            accepted.append(int(drafted))
+            continue
+        residual = residual_distribution(target_probs[position], draft_probs[position])
+        return accepted + [int(rng.choice(len(residual), p=residual))]
+    return accepted + [int(rng.choice(target_probs.shape[-1], p=target_probs[len(proposal)]))]
