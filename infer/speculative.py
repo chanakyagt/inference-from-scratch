@@ -1,6 +1,7 @@
 import numpy as np
 
 from infer.model import forward
+from infer.ops import softmax
 
 
 def propose_draft(tokens, draft_weights, draft_config, k):
@@ -44,3 +45,22 @@ def verify_rejection(proposal, draft_probs, target_probs, rng):
         residual = residual_distribution(target_probs[position], draft_probs[position])
         return accepted + [int(rng.choice(len(residual), p=residual))]
     return accepted + [int(rng.choice(target_probs.shape[-1], p=target_probs[len(proposal)]))]
+
+
+def sample_draft(tokens, draft_weights, draft_config, k, rng, temperature=1.0):
+    proposal = list(tokens)
+    draft_probs = np.zeros((k, draft_config.vocab_size))
+    for position in range(k):
+        draft_probs[position] = softmax(forward(np.array(proposal), draft_weights, draft_config)[-1].astype(np.float64) / temperature)
+        proposal.append(int(rng.choice(draft_config.vocab_size, p=draft_probs[position])))
+    return proposal[len(tokens) :], draft_probs
+
+
+def speculative_sample_decode(prompt, target_weights, target_config, draft_weights, draft_config, max_new_tokens, k, rng, temperature=1.0):
+    tokens = list(prompt)
+    while len(tokens) - len(prompt) < max_new_tokens:
+        proposal, draft_probs = sample_draft(tokens, draft_weights, draft_config, k, rng, temperature)
+        logits = forward(np.array(tokens + proposal), target_weights, target_config)[len(tokens) - 1 :]
+        target_probs = softmax(logits.astype(np.float64) / temperature)
+        tokens.extend(verify_rejection(proposal, draft_probs, target_probs, rng))
+    return tokens[len(prompt) : len(prompt) + max_new_tokens]

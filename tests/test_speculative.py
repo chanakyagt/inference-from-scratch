@@ -2,8 +2,9 @@ import numpy as np
 
 from infer.config import ModelConfig
 from infer.generate import greedy_decode
-from infer.model import init_weights
-from infer.speculative import propose_draft, residual_distribution, speculative_greedy_decode, verify_greedy, verify_rejection
+from infer.model import forward, init_weights
+from infer.ops import softmax
+from infer.speculative import propose_draft, residual_distribution, speculative_greedy_decode, speculative_sample_decode, verify_greedy, verify_rejection
 
 
 def test_draft_proposal_is_greedy_continuation_of_draft_model():
@@ -32,3 +33,21 @@ def test_rejection_acceptance_keeps_target_mass_and_resamples_residual():
     assert np.allclose(residual_distribution(target[0], draft[0]), [0.7, 0.0, 0.3])
     assert all(verify_rejection([1], draft, target, rng)[0] != 1 for _ in range(50))
     assert verify_rejection([0], np.array([[0.5, 0.5, 0.0]]), np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]), rng) == [0, 2]
+
+
+def chi_square(counts, probs):
+    expected = probs * counts.sum()
+    return float(((counts - expected) ** 2 / expected).sum())
+
+
+def test_speculative_sampling_matches_target_distribution():
+    config = ModelConfig(vocab_size=8, n_layers=1)
+    target = init_weights(config, seed=3, std=0.5)
+    draft = init_weights(config, seed=5, std=0.5)
+    target_probs = softmax(forward(np.array([1, 2, 3]), target, config)[-1].astype(np.float64))
+    draft_probs = softmax(forward(np.array([1, 2, 3]), draft, config)[-1].astype(np.float64))
+    rng = np.random.default_rng(0)
+    samples = [speculative_sample_decode([1, 2, 3], target, config, draft, config, 1, 2, rng)[0] for _ in range(2000)]
+    counts = np.bincount(samples, minlength=8)
+    assert chi_square(counts, target_probs) < 24.32
+    assert chi_square(counts, draft_probs) > 24.32
