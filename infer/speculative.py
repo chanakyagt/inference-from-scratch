@@ -1,7 +1,29 @@
+from dataclasses import dataclass
+
 import numpy as np
 
 from infer.model import forward
 from infer.ops import softmax
+
+
+@dataclass
+class AcceptanceStats:
+    proposed: int = 0
+    accepted: int = 0
+    steps: int = 0
+
+    def record(self, k, emitted):
+        self.proposed += k
+        self.accepted += emitted - 1
+        self.steps += 1
+
+    @property
+    def acceptance_rate(self):
+        return self.accepted / self.proposed if self.proposed else 0.0
+
+    @property
+    def tokens_per_step(self):
+        return (self.accepted + self.steps) / self.steps if self.steps else 0.0
 
 
 def propose_draft(tokens, draft_weights, draft_config, k):
@@ -22,11 +44,14 @@ def verify_greedy(tokens, proposal, target_weights, target_config):
     return accepted + [target_choices[len(accepted)]]
 
 
-def speculative_greedy_decode(prompt, target_weights, target_config, draft_weights, draft_config, max_new_tokens, k):
+def speculative_greedy_decode(prompt, target_weights, target_config, draft_weights, draft_config, max_new_tokens, k, stats=None):
     tokens = list(prompt)
     while len(tokens) - len(prompt) < max_new_tokens:
         proposal = propose_draft(tokens, draft_weights, draft_config, k)
-        tokens.extend(verify_greedy(tokens, proposal, target_weights, target_config))
+        emitted = verify_greedy(tokens, proposal, target_weights, target_config)
+        if stats is not None:
+            stats.record(k, len(emitted))
+        tokens.extend(emitted)
     return tokens[len(prompt) : len(prompt) + max_new_tokens]
 
 
@@ -56,11 +81,14 @@ def sample_draft(tokens, draft_weights, draft_config, k, rng, temperature=1.0):
     return proposal[len(tokens) :], draft_probs
 
 
-def speculative_sample_decode(prompt, target_weights, target_config, draft_weights, draft_config, max_new_tokens, k, rng, temperature=1.0):
+def speculative_sample_decode(prompt, target_weights, target_config, draft_weights, draft_config, max_new_tokens, k, rng, temperature=1.0, stats=None):
     tokens = list(prompt)
     while len(tokens) - len(prompt) < max_new_tokens:
         proposal, draft_probs = sample_draft(tokens, draft_weights, draft_config, k, rng, temperature)
         logits = forward(np.array(tokens + proposal), target_weights, target_config)[len(tokens) - 1 :]
         target_probs = softmax(logits.astype(np.float64) / temperature)
-        tokens.extend(verify_rejection(proposal, draft_probs, target_probs, rng))
+        emitted = verify_rejection(proposal, draft_probs, target_probs, rng)
+        if stats is not None:
+            stats.record(k, len(emitted))
+        tokens.extend(emitted)
     return tokens[len(prompt) : len(prompt) + max_new_tokens]

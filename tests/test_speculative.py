@@ -4,7 +4,7 @@ from infer.config import ModelConfig
 from infer.generate import greedy_decode
 from infer.model import forward, init_weights
 from infer.ops import softmax
-from infer.speculative import propose_draft, residual_distribution, speculative_greedy_decode, speculative_sample_decode, verify_greedy, verify_rejection
+from infer.speculative import AcceptanceStats, propose_draft, residual_distribution, speculative_greedy_decode, speculative_sample_decode, verify_greedy, verify_rejection
 
 
 def test_draft_proposal_is_greedy_continuation_of_draft_model():
@@ -51,3 +51,17 @@ def test_speculative_sampling_matches_target_distribution():
     counts = np.bincount(samples, minlength=8)
     assert chi_square(counts, target_probs) < 24.32
     assert chi_square(counts, draft_probs) > 24.32
+
+
+def test_acceptance_stats_track_rate_and_tokens_per_step():
+    config = ModelConfig(n_layers=1)
+    target = init_weights(config, seed=3, std=0.2)
+    draft = init_weights(config, seed=5, std=0.2)
+    same = AcceptanceStats()
+    speculative_greedy_decode([1, 2, 3], target, config, target, config, 10, 4, stats=same)
+    assert same.acceptance_rate == 1.0 and same.tokens_per_step == 5.0 and same.steps == 2
+    mixed = AcceptanceStats()
+    speculative_greedy_decode([1, 2, 3], target, config, draft, config, 10, 3, stats=mixed)
+    assert 0.0 <= mixed.acceptance_rate <= 1.0
+    assert mixed.accepted + mixed.steps >= 10 and mixed.proposed == 3 * mixed.steps
+    assert AcceptanceStats().tokens_per_step == 0.0
