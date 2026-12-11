@@ -17,3 +17,4 @@ python -m pytest -q
 - `infer/sampling.py`, `infer/generate.py`, `infer/tokenizer.py` — temperature, top-k/top-p/min-p, penalties, greedy decode with stop tokens and a KV cache, byte-level tokenizer
 - `infer/paged.py` — paged KV cache: block allocator with ref counts, per-sequence block tables and slot mapping, copy-on-write fork, prefix cache over chained block hashes with LRU eviction
 - `infer/scheduler.py`, `infer/engine.py`, `infer/metrics.py` — request state machine, FCFS continuous batching with chunked prefill and preemption by recompute, end-to-end `Engine.generate` with TTFT/TPOT/throughput
+- `infer/speculative.py` — speculative decoding: draft proposals, greedy verification, distribution-preserving rejection sampling (chi-square tested), acceptance-rate stats
