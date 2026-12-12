@@ -9,3 +9,7 @@ def quantize_int8(w, axis=0):
 
 def dequantize_int8(q, scale):
     return q.astype(np.float32) * scale
+
+
+def int8_matmul(x, q, scale):
+    return (x.astype(np.float32) @ q.astype(np.float32)) * scale
