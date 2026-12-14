@@ -33,3 +33,12 @@ def unpack_int4(packed):
     low = (packed & 0x0F).astype(np.int8) - 8
     high = (packed >> 4).astype(np.int8) - 8
     return np.stack([low, high], axis=1).reshape(-1, packed.shape[1])
+
+
+def dequantize_int4(packed, scale, group_size=32):
+    q = unpack_int4(packed).astype(np.float32)
+    return q * np.repeat(scale, group_size, axis=0)
+
+
+def int4_matmul(x, packed, scale, group_size=32):
+    return x.astype(np.float32) @ dequantize_int4(packed, scale, group_size)

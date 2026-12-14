@@ -1,6 +1,6 @@
 import numpy as np
 
-from infer.quant import dequantize_int8, int8_matmul, pack_int4, quantize_int4, quantize_int8, unpack_int4
+from infer.quant import dequantize_int4, dequantize_int8, int4_matmul, int8_matmul, pack_int4, quantize_int4, quantize_int8, unpack_int4
 
 
 def test_int8_per_channel_roundtrip_within_half_step():
@@ -34,3 +34,16 @@ def test_int4_group_quant_packs_two_per_byte_and_roundtrips():
     assert packed.dtype == np.uint8 and packed.shape == (64, 8)
     np.testing.assert_array_equal(unpack_int4(packed), q)
     np.testing.assert_array_equal(unpack_int4(pack_int4(np.arange(-8, 8, dtype=np.int8).reshape(16, 1))).ravel(), np.arange(-8, 8))
+
+
+def test_int4_dequant_matmul_matches_unpacked_reference():
+    rng = np.random.default_rng(3)
+    x = rng.standard_normal((4, 128)).astype(np.float32)
+    w = rng.standard_normal((128, 16)).astype(np.float32)
+    q, scale = quantize_int4(w, group_size=32)
+    packed = pack_int4(q)
+    reference = (q.reshape(4, 32, 16) * scale[:, None, :]).reshape(128, 16)
+    np.testing.assert_allclose(dequantize_int4(packed, scale, 32), reference, rtol=1e-6)
+    out = int4_matmul(x, packed, scale, 32)
+    assert out.dtype == np.float32 and out.shape == (4, 16)
+    assert np.abs(out - x @ w).max() < 0.2 * np.abs(x @ w).max()
