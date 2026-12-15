@@ -1,6 +1,6 @@
 import numpy as np
 
-from infer.quant import dequantize_int4, dequantize_int8, int4_matmul, int8_matmul, pack_int4, quantize_int4, quantize_int8, unpack_int4
+from infer.quant import dequantize_int4, dequantize_int8, error_report, int4_matmul, int8_matmul, pack_int4, quantize_int4, quantize_int8, unpack_int4
 
 
 def test_int8_per_channel_roundtrip_within_half_step():
@@ -47,3 +47,12 @@ def test_int4_dequant_matmul_matches_unpacked_reference():
     out = int4_matmul(x, packed, scale, 32)
     assert out.dtype == np.float32 and out.shape == (4, 16)
     assert np.abs(out - x @ w).max() < 0.2 * np.abs(x @ w).max()
+
+
+def test_error_report_int4_worse_than_int8():
+    w = np.random.default_rng(4).standard_normal((128, 16)).astype(np.float32)
+    int8_report = error_report(dequantize_int8(*quantize_int8(w)), w)
+    q, scale = quantize_int4(w)
+    int4_report = error_report(dequantize_int4(pack_int4(q), scale), w)
+    assert error_report(w, w) == {"max_abs": 0.0, "max_rel": 0.0}
+    assert 0 < int8_report["max_rel"] < int4_report["max_rel"] < 0.1

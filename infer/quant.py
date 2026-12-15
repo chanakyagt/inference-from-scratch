@@ -42,3 +42,8 @@ def dequantize_int4(packed, scale, group_size=32):
 
 def int4_matmul(x, packed, scale, group_size=32):
     return x.astype(np.float32) @ dequantize_int4(packed, scale, group_size)
+
+
+def error_report(approx, exact):
+    abs_error = np.abs(approx.astype(np.float32) - exact.astype(np.float32))
+    return {"max_abs": float(abs_error.max()), "max_rel": float(abs_error.max() / max(np.abs(exact).max(), 1e-12))}
