@@ -48,3 +48,18 @@ def test_kv_cache_prefill_then_decode_matches_full_forward():
     for pos in range(4, 6):
         step = forward(tokens[pos : pos + 1], weights, config, cache, start_pos=pos)
         np.testing.assert_allclose(step[0], full[pos], rtol=1e-4, atol=1e-5)
+
+
+def test_int8_kv_cache_stores_int8_and_tracks_fp32_logits():
+    config = ModelConfig()
+    weights = init_weights(config, seed=7, std=0.2)
+    tokens = np.array([5, 18, 42, 7, 99, 13])
+    full = forward(tokens, weights, config)
+    cache = init_kv_cache(config, int8=True)
+    logits = [forward(tokens[:4], weights, config, cache)]
+    for pos in range(4, 6):
+        logits.append(forward(tokens[pos : pos + 1], weights, config, cache, start_pos=pos))
+    logits = np.concatenate(logits)
+    assert cache[0]["k"].dtype == np.int8 and cache[0]["k_scale"].shape == (config.n_kv_heads, config.max_positions, 1)
+    assert np.abs(logits - full).max() < 0.05 * np.abs(full).max()
+    np.testing.assert_array_equal(logits.argmax(-1), full.argmax(-1))

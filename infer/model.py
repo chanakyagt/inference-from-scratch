@@ -1,6 +1,7 @@
 import numpy as np
 
 from infer.paged import gather_paged_kv, init_paged_kv_cache, write_paged_kv
+from infer.quant import dequantize_int8, quantize_int8
 from infer.ops import apply_rope, causal_mask, merge_heads, repeat_kv, rms_norm, rope_frequencies, scaled_dot_product_attention, split_heads, swiglu_mlp
 
 
@@ -33,9 +34,23 @@ def init_weights(config, seed=0, std=0.02):
     }
 
 
-def init_kv_cache(config):
+def init_kv_cache(config, int8=False):
     shape = (config.n_kv_heads, config.max_positions, config.head_dim)
+    if int8:
+        scale_shape = shape[:2] + (1,)
+        return [{"k": np.zeros(shape, dtype=np.int8), "v": np.zeros(shape, dtype=np.int8), "k_scale": np.ones(scale_shape, dtype=np.float32), "v_scale": np.ones(scale_shape, dtype=np.float32)} for _ in range(config.n_layers)]
     return [{"k": np.zeros(shape, dtype=np.float32), "v": np.zeros(shape, dtype=np.float32)} for _ in range(config.n_layers)]
+
+
+def write_kv(layer_cache, positions, k, v):
+    if "k_scale" not in layer_cache:
+        layer_cache["k"][:, positions] = k
+        layer_cache["v"][:, positions] = v
+        return layer_cache["k"][:, : positions[-1] + 1], layer_cache["v"][:, : positions[-1] + 1]
+    for name, values in (("k", k), ("v", v)):
+        layer_cache[name][:, positions], layer_cache[name + "_scale"][:, positions] = quantize_int8(values, axis=-1)
+    end = positions[-1] + 1
+    return tuple(dequantize_int8(layer_cache[name][:, :end], layer_cache[name + "_scale"][:, :end]) for name in ("k", "v"))
 
 
 def init_paged_caches(config, n_blocks, block_size):
@@ -50,9 +65,7 @@ def rope_attention(x, layer, config, cos, sin, positions, layer_cache=None, tabl
         write_paged_kv(layer_cache, table.slot_mapping(positions), k, v)
         k, v = gather_paged_kv(layer_cache, table)
     elif layer_cache is not None:
-        layer_cache["k"][:, positions] = k
-        layer_cache["v"][:, positions] = v
-        k, v = layer_cache["k"][:, : positions[-1] + 1], layer_cache["v"][:, : positions[-1] + 1]
+        k, v = write_kv(layer_cache, positions, k, v)
     n_rep = config.n_heads // config.n_kv_heads
     mask = causal_mask(x.shape[-2], k.shape[-2])
     out = scaled_dot_product_attention(q, repeat_kv(k, n_rep), repeat_kv(v, n_rep), mask)
