@@ -40,3 +40,7 @@ def model_matmul_cost(config, n_tokens, bytes_per_element=2):
     shapes = layer_shapes * config.n_layers + [(config.dim, config.vocab_size)]
     costs = [matmul_cost(n_tokens, k, n, bytes_per_element) for k, n in shapes]
     return op_cost(sum(c["flops"] for c in costs), sum(c["bytes"] for c in costs))
+
+
+def kv_cache_bytes(config, n_tokens, batch_size=1, bytes_per_element=2):
+    return 2 * config.n_layers * config.n_kv_heads * config.head_dim * n_tokens * batch_size * bytes_per_element

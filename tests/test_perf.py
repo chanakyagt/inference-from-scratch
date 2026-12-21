@@ -1,5 +1,5 @@
 from infer.config import ModelConfig
-from infer.perf import benchmark, elementwise_cost, matmul_cost, model_matmul_cost, roofline
+from infer.perf import benchmark, elementwise_cost, kv_cache_bytes, matmul_cost, model_matmul_cost, roofline
 
 
 def test_benchmark_runs_warmup_then_reports_median_of_repeats():
@@ -25,3 +25,12 @@ def test_roofline_puts_prefill_compute_bound_and_decode_memory_bound():
     assert prefill["bound"] == "compute" and prefill["attainable_flops"] == 88e12
     assert decode["bound"] == "memory" and decode["attainable_flops"] < 288e9 * 1.01
     assert decode["seconds"] * 512 > prefill["seconds"]
+
+
+def test_kv_cache_bytes_scales_with_tokens_batch_and_dtype():
+    config = ModelConfig(vocab_size=32000, dim=4096, n_layers=32, n_heads=32, n_kv_heads=8, hidden_dim=14336)
+    assert kv_cache_bytes(config, 1) == 128 * 1024
+    assert kv_cache_bytes(config, 8192, batch_size=4) == 4 * 2**30
+    assert kv_cache_bytes(config, 100, bytes_per_element=1) * 2 == kv_cache_bytes(config, 100)
+    mha = ModelConfig(vocab_size=32000, dim=4096, n_layers=32, n_heads=32, n_kv_heads=32, hidden_dim=14336)
+    assert kv_cache_bytes(mha, 100) == 4 * kv_cache_bytes(config, 100)
