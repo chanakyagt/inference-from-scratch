@@ -1,4 +1,5 @@
-from infer.perf import benchmark, elementwise_cost, matmul_cost
+from infer.config import ModelConfig
+from infer.perf import benchmark, elementwise_cost, matmul_cost, model_matmul_cost, roofline
 
 
 def test_benchmark_runs_warmup_then_reports_median_of_repeats():
@@ -15,3 +16,12 @@ def test_arithmetic_intensity_of_matmul_and_elementwise_ops():
     assert matmul_cost(1, 4096, 4096, bytes_per_element=2)["intensity"] < 1.01
     assert matmul_cost(512, 4096, 4096, bytes_per_element=2)["intensity"] > 300
     assert elementwise_cost(1000, n_inputs=2)["intensity"] == 1 / 12
+
+
+def test_roofline_puts_prefill_compute_bound_and_decode_memory_bound():
+    config = ModelConfig(vocab_size=32000, dim=4096, n_layers=2, n_heads=32, n_kv_heads=8, hidden_dim=14336)
+    prefill = roofline(model_matmul_cost(config, 512), peak_flops=88e12, peak_bandwidth=288e9)
+    decode = roofline(model_matmul_cost(config, 1), peak_flops=88e12, peak_bandwidth=288e9)
+    assert prefill["bound"] == "compute" and prefill["attainable_flops"] == 88e12
+    assert decode["bound"] == "memory" and decode["attainable_flops"] < 288e9 * 1.01
+    assert decode["seconds"] * 512 > prefill["seconds"]

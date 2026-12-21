@@ -24,3 +24,19 @@ def matmul_cost(m, k, n, bytes_per_element=4):
 
 def elementwise_cost(n_elements, flops_per_element=1, n_inputs=1, bytes_per_element=4):
     return op_cost(n_elements * flops_per_element, (n_inputs + 1) * n_elements * bytes_per_element)
+
+
+def roofline(cost, peak_flops, peak_bandwidth):
+    ridge = peak_flops / peak_bandwidth
+    attainable = min(peak_flops, cost["intensity"] * peak_bandwidth)
+    bound = "compute" if cost["intensity"] >= ridge else "memory"
+    return {"ridge": ridge, "attainable_flops": attainable, "seconds": cost["flops"] / attainable, "bound": bound}
+
+
+def model_matmul_cost(config, n_tokens, bytes_per_element=2):
+    kv_dim = config.n_kv_heads * config.head_dim
+    layer_shapes = [(config.dim, config.dim), (config.dim, kv_dim), (config.dim, kv_dim), (config.dim, config.dim),
+                    (config.dim, config.hidden_dim), (config.dim, config.hidden_dim), (config.hidden_dim, config.dim)]
+    shapes = layer_shapes * config.n_layers + [(config.dim, config.vocab_size)]
+    costs = [matmul_cost(n_tokens, k, n, bytes_per_element) for k, n in shapes]
+    return op_cost(sum(c["flops"] for c in costs), sum(c["bytes"] for c in costs))
