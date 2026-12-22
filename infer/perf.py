@@ -33,14 +33,23 @@ def roofline(cost, peak_flops, peak_bandwidth):
     return {"ridge": ridge, "attainable_flops": attainable, "seconds": cost["flops"] / attainable, "bound": bound}
 
 
-def model_matmul_cost(config, n_tokens, bytes_per_element=2):
+def weight_shapes(config):
     kv_dim = config.n_kv_heads * config.head_dim
     layer_shapes = [(config.dim, config.dim), (config.dim, kv_dim), (config.dim, kv_dim), (config.dim, config.dim),
                     (config.dim, config.hidden_dim), (config.dim, config.hidden_dim), (config.hidden_dim, config.dim)]
-    shapes = layer_shapes * config.n_layers + [(config.dim, config.vocab_size)]
-    costs = [matmul_cost(n_tokens, k, n, bytes_per_element) for k, n in shapes]
+    return layer_shapes * config.n_layers + [(config.dim, config.vocab_size)]
+
+
+def model_matmul_cost(config, n_tokens, bytes_per_element=2):
+    costs = [matmul_cost(n_tokens, k, n, bytes_per_element) for k, n in weight_shapes(config)]
     return op_cost(sum(c["flops"] for c in costs), sum(c["bytes"] for c in costs))
 
 
 def kv_cache_bytes(config, n_tokens, batch_size=1, bytes_per_element=2):
     return 2 * config.n_layers * config.n_kv_heads * config.head_dim * n_tokens * batch_size * bytes_per_element
+
+
+def max_decode_tokens_per_second(config, peak_bandwidth, context_tokens=0, batch_size=1, weight_bytes=2, kv_bytes=2):
+    weights = sum(k * n for k, n in weight_shapes(config)) * weight_bytes
+    cache = kv_cache_bytes(config, context_tokens, batch_size, kv_bytes)
+    return batch_size * peak_bandwidth / (weights + cache)
