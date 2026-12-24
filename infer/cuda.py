@@ -5,6 +5,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import numpy as np
+
 ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
 
@@ -25,9 +27,22 @@ def cuda_available():
 def load_kernels(name, arch="sm_89"):
     source = ROOT / "kernels" / f"{name}.cu"
     library = ROOT / "build" / f"{name}_{arch}{'.dll' if WINDOWS else '.so'}"
-    if not library.exists() or library.stat().st_mtime < source.stat().st_mtime:
+    newest = max(path.stat().st_mtime for path in (source, *source.parent.glob("*.h")))
+    if not library.exists() or library.stat().st_mtime < newest:
         library.parent.mkdir(exist_ok=True)
         flags = [] if WINDOWS else ["-Xcompiler", "-fPIC"]
         subprocess.run(["nvcc", "-O3", "--shared", f"-arch={arch}", "-ccbin", host_compiler(), *flags,
                         "-o", str(library), str(source)], check=True, capture_output=True, text=True)
     return ctypes.CDLL(str(library))
+
+
+def vector_add(a, b):
+    a, b = (np.ascontiguousarray(x, dtype=np.float32) for x in (a, b))
+    if a.ndim != 1 or a.shape != b.shape or a.size == 0:
+        raise ValueError("vector_add needs two non-empty vectors of equal length")
+    out = np.empty_like(a)
+    pointers = [x.ctypes.data_as(ctypes.c_void_p) for x in (a, b, out)]
+    error = load_kernels("vector_add").vector_add(*pointers, ctypes.c_int(a.size))
+    if error:
+        raise RuntimeError(f"cuda error {error}")
+    return out

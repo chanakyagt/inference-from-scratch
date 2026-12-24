@@ -1,10 +1,4 @@
-#include <cuda_runtime.h>
-
-#ifdef _WIN32
-#define EXPORT extern "C" __declspec(dllexport)
-#else
-#define EXPORT extern "C"
-#endif
+#include "common.h"
 
 EXPORT int device_count() {
     int count = 0;
