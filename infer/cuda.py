@@ -46,3 +46,15 @@ def vector_add(a, b):
     if error:
         raise RuntimeError(f"cuda error {error}")
     return out
+
+
+def softmax(x):
+    x = np.ascontiguousarray(x, dtype=np.float32)
+    if x.ndim != 2 or x.size == 0:
+        raise ValueError("softmax needs a non-empty [rows, cols] matrix")
+    out = np.empty_like(x)
+    pointers = [a.ctypes.data_as(ctypes.c_void_p) for a in (x, out)]
+    error = load_kernels("softmax").softmax(*pointers, *map(ctypes.c_int, x.shape))
+    if error:
+        raise RuntimeError(f"cuda error {error}")
+    return out
