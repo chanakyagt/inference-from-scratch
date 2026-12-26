@@ -54,7 +54,19 @@ def softmax(x):
         raise ValueError("softmax needs a non-empty [rows, cols] matrix")
     out = np.empty_like(x)
     pointers = [a.ctypes.data_as(ctypes.c_void_p) for a in (x, out)]
-    error = load_kernels("softmax").softmax(*pointers, *map(ctypes.c_int, x.shape))
+    error = load_kernels("row_ops").softmax(*pointers, *map(ctypes.c_int, x.shape))
+    if error:
+        raise RuntimeError(f"cuda error {error}")
+    return out
+
+
+def rms_norm(x, weight, eps=1e-6):
+    x, weight = (np.ascontiguousarray(a, dtype=np.float32) for a in (x, weight))
+    if x.ndim != 2 or x.size == 0 or weight.shape != x.shape[1:]:
+        raise ValueError("rms_norm needs a non-empty [rows, cols] matrix and a [cols] weight")
+    out = np.empty_like(x)
+    pointers = [a.ctypes.data_as(ctypes.c_void_p) for a in (x, weight, out)]
+    error = load_kernels("row_ops").rms_norm(*pointers, *map(ctypes.c_int, x.shape), ctypes.c_float(eps))
     if error:
         raise RuntimeError(f"cuda error {error}")
     return out

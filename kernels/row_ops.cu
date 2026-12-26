@@ -26,6 +26,15 @@ __global__ void softmax_rows(float *x, int cols) {
     for (int i = threadIdx.x; i < cols; i += THREADS) row[i] /= total;
 }
 
+__global__ void rms_norm_rows(float *x, const float *weight, int cols, float eps) {
+    __shared__ float shared[THREADS];
+    float *row = x + (size_t)blockIdx.x * cols;
+    float total = 0.0f;
+    for (int i = threadIdx.x; i < cols; i += THREADS) total += row[i] * row[i];
+    float rms = sqrtf(block_reduce(shared, total, false) / cols + eps);
+    for (int i = threadIdx.x; i < cols; i += THREADS) row[i] = row[i] / rms * weight[i];
+}
+
 EXPORT int softmax(const float *x, float *out, int rows, int cols) {
     size_t bytes = (size_t)rows * cols * sizeof(float);
     float *device = nullptr;
@@ -33,6 +42,19 @@ EXPORT int softmax(const float *x, float *out, int rows, int cols) {
     if (error != cudaSuccess) return error;
     cudaMemcpy(device, x, bytes, cudaMemcpyHostToDevice);
     softmax_rows<<<rows, THREADS>>>(device, cols);
+    error = cudaMemcpy(out, device, bytes, cudaMemcpyDeviceToHost);
+    cudaFree(device);
+    return error;
+}
+
+EXPORT int rms_norm(const float *x, const float *weight, float *out, int rows, int cols, float eps) {
+    size_t count = (size_t)rows * cols, bytes = count * sizeof(float);
+    float *device = nullptr;
+    cudaError_t error = cudaMalloc(&device, bytes + cols * sizeof(float));
+    if (error != cudaSuccess) return error;
+    cudaMemcpy(device, x, bytes, cudaMemcpyHostToDevice);
+    cudaMemcpy(device + count, weight, cols * sizeof(float), cudaMemcpyHostToDevice);
+    rms_norm_rows<<<rows, THREADS>>>(device, device + count, cols, eps);
     error = cudaMemcpy(out, device, bytes, cudaMemcpyDeviceToHost);
     cudaFree(device);
     return error;
