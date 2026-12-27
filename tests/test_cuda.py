@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from infer.cuda import cuda_available, load_kernels, rms_norm, softmax, vector_add
+from infer.cuda import cuda_available, load_kernels, matmul, rms_norm, softmax, vector_add
 from infer.ops import rms_norm as numpy_rms_norm, softmax as numpy_softmax
 
 pytestmark = pytest.mark.skipif(not cuda_available(), reason="needs nvcc and an NVIDIA GPU")
@@ -30,3 +30,12 @@ def test_rms_norm_matches_numpy(shape):
     x, weight = (rng.normal(size=s).astype(np.float32) for s in (shape, shape[1]))
     expected = numpy_rms_norm(x.astype(np.float64), weight, eps=1e-5)
     np.testing.assert_allclose(rms_norm(x, weight, eps=1e-5), expected, rtol=2e-6)
+
+
+@pytest.mark.parametrize("m, k, n", [(1, 1, 1), (1, 300, 7), (15, 16, 17), (33, 1, 65), (200, 129, 310)])
+def test_matmul_matches_numpy(m, k, n):
+    rng = np.random.default_rng(0)
+    a, b = (rng.normal(size=s).astype(np.float32) for s in ((m, k), (k, n)))
+    exact = a.astype(np.float64) @ b
+    bound = (k + 1) * np.finfo(np.float32).eps * (np.abs(a) @ np.abs(b))
+    assert np.all(np.abs(matmul(a, b) - exact) <= bound)
