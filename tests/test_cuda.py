@@ -32,10 +32,11 @@ def test_rms_norm_matches_numpy(shape):
     np.testing.assert_allclose(rms_norm(x, weight, eps=1e-5), expected, rtol=2e-6)
 
 
+@pytest.mark.parametrize("tiled", [False, True])
 @pytest.mark.parametrize("m, k, n", [(1, 1, 1), (1, 300, 7), (15, 16, 17), (33, 1, 65), (200, 129, 310)])
-def test_matmul_matches_numpy(m, k, n):
+def test_matmul_matches_numpy(m, k, n, tiled):
     rng = np.random.default_rng(0)
     a, b = (rng.normal(size=s).astype(np.float32) for s in ((m, k), (k, n)))
     exact = a.astype(np.float64) @ b
     bound = (k + 1) * np.finfo(np.float32).eps * (np.abs(a) @ np.abs(b))
-    assert np.all(np.abs(matmul(a, b) - exact) <= bound)
+    assert np.all(np.abs(matmul(a, b, tiled) - exact) <= bound)

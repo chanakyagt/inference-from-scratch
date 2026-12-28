@@ -72,13 +72,13 @@ def rms_norm(x, weight, eps=1e-6):
     return out
 
 
-def matmul(a, b):
+def matmul(a, b, tiled=True):
     a, b = (np.ascontiguousarray(x, dtype=np.float32) for x in (a, b))
     if a.ndim != 2 or b.ndim != 2 or a.shape[1] != b.shape[0] or 0 in (a.size, b.size):
         raise ValueError("matmul needs non-empty [m, k] and [k, n] matrices")
     out = np.empty((a.shape[0], b.shape[1]), dtype=np.float32)
     pointers = [x.ctypes.data_as(ctypes.c_void_p) for x in (a, b, out)]
-    error = load_kernels("matmul").matmul_naive(*pointers, *map(ctypes.c_int, (*a.shape, b.shape[1])))
+    error = load_kernels("matmul").matmul(*pointers, *map(ctypes.c_int, (*a.shape, b.shape[1], tiled)))
     if error:
         raise RuntimeError(f"cuda error {error}")
     return out
