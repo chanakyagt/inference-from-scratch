@@ -20,3 +20,4 @@ python -m pytest -q
 - `infer/speculative.py` — speculative decoding: draft proposals, greedy verification, distribution-preserving rejection sampling (chi-square tested), acceptance-rate stats
 - `infer/quant.py` — int8 per-channel and int4 group-wise (nibble-packed) weight quantization, quantized matmuls, error report, int8 KV cache with per-token scales
 - `infer/perf.py` — benchmark harness, arithmetic intensity, roofline, KV cache size, decode tokens/s upper bound from memory bandwidth
+- `kernels/`, `infer/cuda.py`, `infer/kernel_bench.py` — CUDA vector add, row softmax, RMSNorm, naive and tiled matmul loaded through ctypes; `python -m infer.kernel_bench` times them against numpy, host copies included

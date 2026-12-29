@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from infer.cuda import cuda_available, load_kernels, matmul, rms_norm, softmax, vector_add
+from infer.kernel_bench import compare_kernels
 from infer.ops import rms_norm as numpy_rms_norm, softmax as numpy_softmax
 
 pytestmark = pytest.mark.skipif(not cuda_available(), reason="needs nvcc and an NVIDIA GPU")
@@ -40,3 +41,9 @@ def test_matmul_matches_numpy(m, k, n, tiled):
     exact = a.astype(np.float64) @ b
     bound = (k + 1) * np.finfo(np.float32).eps * (np.abs(a) @ np.abs(b))
     assert np.all(np.abs(matmul(a, b, tiled) - exact) <= bound)
+
+
+def test_compare_kernels_reports_every_kernel():
+    report = compare_kernels(size=64, warmup=1, repeats=3)
+    assert set(report) == {"vector_add", "softmax", "rms_norm", "matmul"}
+    assert all(row["speedup"] == row["numpy"] / row["cuda"] > 0 for row in report.values())
