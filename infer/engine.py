@@ -13,6 +13,8 @@ class Engine:
         self.config = config
         self.scheduler = Scheduler(BlockAllocator(n_blocks, block_size), max_batch_tokens, chunk_prefill)
         self.caches = init_paged_caches(config, n_blocks, block_size)
+        prefill_limit = config.max_positions if chunk_prefill else max_batch_tokens
+        self.max_sequence_tokens = min(config.max_positions, n_blocks * block_size, prefill_limit)
 
     def generate(self, prompts, max_new_tokens, stop_tokens=()):
         seqs = [Sequence(seq_id, prompt, max_new_tokens, stop_tokens) for seq_id, prompt in enumerate(prompts)]
