@@ -3,7 +3,7 @@ import time
 from infer.metrics import request_metrics
 from infer.model import init_paged_caches
 from infer.paged import BlockAllocator
-from infer.scheduler import Scheduler, Sequence, run_batch
+from infer.scheduler import Scheduler, Sequence, Status, run_batch
 
 
 class Engine:
@@ -30,3 +30,17 @@ class Engine:
         self.scheduler.retire_finished()
         self.metrics = request_metrics(start, token_times, self.clock())
         return [seq.output for seq in seqs]
+
+    def stream(self, prompt, max_new_tokens, stop_tokens=()):
+        seq = Sequence(0, prompt, max_new_tokens, stop_tokens)
+        self.scheduler.add(seq)
+        n_sent = 0
+        try:
+            while seq.status is not Status.FINISHED:
+                run_batch(self.scheduler.schedule(), self.weights, self.config, self.caches)
+                yield from seq.output[n_sent:]
+                n_sent = len(seq.output)
+        finally:
+            if seq.status is Status.RUNNING:
+                seq.transition(Status.FINISHED)
+            self.scheduler.retire_finished()

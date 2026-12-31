@@ -23,3 +23,18 @@ def test_engine_records_ttft_tpot_and_throughput():
     assert engine.metrics["ttft"] == [2, 2]
     assert engine.metrics["tpot"] == [1.0, 1.0]
     assert engine.metrics["throughput"] == 6 / 6
+
+
+def test_engine_stream_yields_greedy_tokens_and_frees_blocks_when_closed_early():
+    config = ModelConfig()
+    weights = init_weights(config, seed=8, std=0.2)
+    engine = Engine(weights, config, n_blocks=6, block_size=4, max_batch_tokens=4, chunk_prefill=True)
+    prompt = [1, 2, 3, 4, 5, 6]
+    expected = greedy_decode(prompt, weights, config, 4)
+    stream = engine.stream(prompt, max_new_tokens=4)
+    assert next(stream) == expected[0]
+    assert engine.scheduler.allocator.n_free < 6
+    stream.close()
+    assert engine.scheduler.allocator.n_free == 6
+    assert list(engine.stream(prompt, max_new_tokens=4)) == expected
+    assert engine.scheduler.allocator.n_free == 6
